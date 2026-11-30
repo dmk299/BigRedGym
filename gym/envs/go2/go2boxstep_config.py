@@ -164,7 +164,7 @@ class Go2BoxStepRunnerCfg(Go2RunnerCfg):
             class weights:
                 # ---- Revision 1 baseline (first GPU run: the robot stepped,
                 # but sat low and overlapped its two steps) ----
-                foot_placement = 4.0
+                foot_placement = 6.0
                 heading = 1.0
                 # Event penalty: rewards are scaled by dt (0.02 s), so this
                 # costs 0.2 per extra step.
