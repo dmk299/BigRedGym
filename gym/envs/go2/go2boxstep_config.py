@@ -52,7 +52,14 @@ class Go2BoxStepCfg(Go2Cfg):
         beats_per_move = 3
         step_forward = 0.20  # [m] front-back size of the box
         step_side = 0.15  # [m] left-right size of the box
-        randomize_start_move = True
+        # Which move each episode starts with. The four moves always run in
+        # the same cycle: 0 forward, 1 right, 2 back, 3 left (outside pair
+        # leads each). Starting on 1 gives right, back, left, forward;
+        # starting on 3 gives left, forward, right, back.
+        start_move = 1
+        # True samples the starting move per episode instead (training
+        # variety, but the first step is then random).
+        randomize_start_move = False
 
     class commands(Go2Cfg.commands):
         resampling_time = 1000.0  # unused; velocity commands stay zero
@@ -93,6 +100,12 @@ class Go2BoxStepCfg(Go2Cfg):
         # ground (CPG swing apex is ground_clearance = 0.06 m).
         swing_clearance_target = 0.05  # [m]
         foot_radius = 0.022  # [m] collision sphere, from go2.urdf
+        # roll / pitch scores use projected gravity, i.e. sin(angle):
+        # 0.10 ~ 6 deg, 0.15 ~ 9 deg, 0.50 ~ 30 deg, 0.60 ~ 37 deg.
+        # The old combined orientation term was equivalent to 0.50 on both.
+        roll_sigma = 0.60  # loose: lets the body sway onto the planted pair
+        pitch_up_sigma = 0.15  # tight: sitting back (nose up) is penalized
+        pitch_down_sigma = 0.50  # nose down: same tolerance as before
         # body_progress score width [m]: exp(-(distance / sigma)^2) from the
         # base to its reference point on the box path.
         body_progress_sigma = 0.10
@@ -170,7 +183,11 @@ class Go2BoxStepRunnerCfg(Go2RunnerCfg):
                 # costs 0.2 per extra step.
                 extra_steps = 10.0
                 foot_slip = 1.0
-                orientation = 1.0
+                # orientation replaced by separate roll and pitch terms.
+                # Together they max out at 2.0, like orientation did.
+                orientation = 0.0
+                roll = 1.0
+                pitch = 1.0
                 min_base_height = 1.0  # add-back step 2: 1.0
                 torques = 5.0e-6
                 action_rate = 0.02

@@ -142,9 +142,9 @@ class Go2BoxStep(Go2):
         )
         self.bar_phase.masked_fill_(mask2, 0.0)
         if dance.randomize_start_move:
-            start = torch.full((n,), dance.start_move, dtype=torch.long, device=dev)
+            start = torch.randint(0, 4, (n,), device=dev)
         else:
-            start = torch.zeros(n, dtype=torch.long, device=dev)
+            start = torch.full((n,), dance.start_move, dtype=torch.long, device=dev)
         masked_update(self.move_idx, start, reset_mask)
 
         # Box frame: place the origin so the robot stands on the starting
@@ -421,6 +421,7 @@ class Go2BoxStep(Go2):
         _, active = self._foot_targets_box()
         planted = self.foot_load > self.cfg.reward_settings.contact_load_threshold
         return -torch.mean((active & ~planted).float(), dim=1)
+
     def _body_reference_box(self):
         """Where the base should be now, in the box frame.
 
@@ -444,7 +445,7 @@ class Go2BoxStep(Go2):
         err = base_box - self._body_reference_box()
         sigma = self.cfg.reward_settings.body_progress_sigma
         return torch.exp(-err.square().sum(dim=1) / sigma**2)
-    
+
     def _reward_swing_lift(self):
         """Reward the scheduled pair for lifting its feet during its swing beat.
 

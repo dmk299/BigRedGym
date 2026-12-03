@@ -148,6 +148,7 @@ def test_stance_timing_allows_only_the_scheduled_pair_to_lift():
 
 def test_min_base_height_penalizes_a_crouch():
     task = _task(num_envs=3)
+    task.cfg.reward_settings.base_height_sigma = 0.05
     task.base_height = torch.tensor([[0.32], [0.28], [0.22]])
     r = task._reward_min_base_height()
     assert r[0].item() == 1.0
@@ -183,3 +184,65 @@ def test_swing_lift_pays_only_the_scheduled_pair():
     # Hold beat pays nothing even if a foot is up.
     task.bar_phase[:] = 2.5 / 3
     assert reward([clear, clear, clear, clear]) == 0.0
+
+
+def test_body_reference_slides_to_target_corner_over_two_beats():
+    task = _task()
+    task.move_idx[:] = 1  # front-left -> front-right
+    old, new = CORNERS[1], CORNERS[2]
+    task.bar_phase[:] = 0.0
+    torch.testing.assert_close(task._body_reference_box()[0], old)
+    task.bar_phase[:] = 1.0 / 3  # end of beat 1: halfway
+    torch.testing.assert_close(task._body_reference_box()[0], (old + new) / 2)
+    task.bar_phase[:] = 2.5 / 3  # hold beat: at the target
+    torch.testing.assert_close(task._body_reference_box()[0], new)
+
+
+def test_body_progress_peaks_on_the_reference():
+    task = _task(num_envs=2)
+    task.box_origin = torch.zeros(2, 2)
+    task.box_yaw = torch.zeros(2)
+    task.bar_phase[:] = 2.5 / 3  # move 0 hold beat: reference = front-left
+    task.root_states = torch.zeros(2, 13)
+    task.root_states[0, :2] = CORNERS[1]
+    task.root_states[1, :2] = CORNERS[0]  # never left the start corner
+    r = task._reward_body_progress()
+    assert r[0].item() == pytest.approx(1.0)
+    assert r[1].item() < 0.05
+
+
+def _tilted(task, roll=0.0, pitch=0.0):
+    # Projected gravity for a body rolled/pitched by the given angles [rad];
+    # positive pitch here means nose up (sitting back).
+    import math
+
+    task.projected_gravity = torch.tensor(
+        [[-math.sin(pitch), math.sin(roll), -math.cos(roll) * math.cos(pitch)]]
+    )
+    return task
+
+
+def test_pitch_is_strict_on_sitting_back_and_loose_nose_down():
+    task = _task()
+    sit_back = _tilted(task, pitch=0.2)._reward_pitch().item()
+    nose_down = _tilted(task, pitch=-0.2)._reward_pitch().item()
+    level = _tilted(task)._reward_pitch().item()
+    assert level == 1.0
+    assert sit_back < 0.25
+    assert nose_down > 0.8
+
+
+def test_roll_tolerates_sway_more_than_pitch_tolerates_sitting_back():
+    task = _task()
+    sway = _tilted(task, roll=0.2)._reward_roll().item()
+    sit_back = _tilted(task, pitch=0.2)._reward_pitch().item()
+    assert sway > 0.85
+    assert sway > 3 * sit_back
+
+
+def test_first_move_is_a_side_step():
+    cfg = Go2BoxStepCfg()
+    assert not cfg.dance.randomize_start_move
+    move = cfg.dance.start_move
+    delta = CORNERS[(move + 1) % 4] - CORNERS[move]
+    assert delta[0].item() == 0.0 and delta[1].item() != 0.0
