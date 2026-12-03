@@ -142,7 +142,7 @@ class Go2BoxStep(Go2):
         )
         self.bar_phase.masked_fill_(mask2, 0.0)
         if dance.randomize_start_move:
-            start = torch.randint(0, 4, (n,), device=dev)
+            start = torch.full((n,), dance.start_move, dtype=torch.long, device=dev)
         else:
             start = torch.zeros(n, dtype=torch.long, device=dev)
         masked_update(self.move_idx, start, reset_mask)
@@ -459,6 +459,32 @@ class Go2BoxStep(Go2):
         height = self._rigid_body_pos[:, self.feet_indices, 2] - rs.foot_radius
         lift = torch.clamp(height / rs.swing_clearance_target, 0.0, 1.0)
         return torch.mean(lift * (~active).float(), dim=1)
+
+    def _reward_roll(self):
+        """Keep the body from rolling over, with room to sway into a step.
+
+        Score exp(-(g_y / roll_sigma)^2) on the sideways part of projected
+        gravity (sin of the roll angle). A wide roll_sigma lets the body lean
+        onto the planted pair so the swinging pair can unload.
+        """
+        g_y = self.projected_gravity[:, 1]
+        return torch.exp(-(g_y / self.cfg.reward_settings.roll_sigma).square())
+
+    def _reward_pitch(self):
+        """Keep the body level front-to-back; strict against sitting back.
+
+        Nose-up pitch (rear lowered, sitting back) makes the forward part of
+        projected gravity negative and is scored with the tight
+        pitch_up_sigma; nose-down pitch uses the looser pitch_down_sigma.
+        """
+        rs = self.cfg.reward_settings
+        g_x = self.projected_gravity[:, 0]
+        nose_up = torch.clamp(-g_x, min=0.0)
+        nose_down = torch.clamp(g_x, min=0.0)
+        return torch.exp(
+            -(nose_up / rs.pitch_up_sigma).square()
+            - (nose_down / rs.pitch_down_sigma).square()
+        )
 
     def _reward_foot_slip(self):
         """Penalize horizontal foot speed while the foot is loaded."""
